@@ -88,7 +88,7 @@ class KestrelCoreTest {
     fun pingEngineConstants_matchSafeFastDefaults() {
         assertEquals(64, PingEngine.SAFE_FAST_CONCURRENCY)
         assertEquals(3000, PingEngine.DEFAULT_TIMEOUT_MS)
-        assertEquals("https://www.gstatic.com/generate_204", PingEngine.DEFAULT_TEST_URL)
+        assertEquals("http://www.gstatic.com/generate_204", PingEngine.DEFAULT_TEST_URL)
     }
 
     @Test

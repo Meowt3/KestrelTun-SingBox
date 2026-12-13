@@ -166,7 +166,34 @@ object SingBoxConfigGenerator {
             result.add(converted)
             idToExactName[node.id] = candidate
         }
-        return result to idToExactName
+        val validTags = result.mapTo(HashSet(result.size + 1)) { it.tag }.apply { add(DIRECT_TAG) }
+        val sanitizedResult = result.map { node ->
+            val rawDetour = (node.jsonObject["detour"] as? JsonPrimitive)?.content?.trim()
+            if (rawDetour.isNullOrEmpty()) {
+                node
+            } else {
+                val resolvedDetour = when {
+                    rawDetour in validTags -> rawDetour
+                    sanitizeName(rawDetour, "", 0) in validTags -> sanitizeName(rawDetour, "", 0)
+                    else -> null
+                }
+                if (resolvedDetour == rawDetour) {
+                    node
+                } else {
+                    val updated = buildJsonObject {
+                        for ((k, v) in node.jsonObject) {
+                            if (k == "detour") {
+                                if (resolvedDetour != null) put("detour", resolvedDetour)
+                            } else {
+                                put(k, v)
+                            }
+                        }
+                    }
+                    node.copy(jsonObject = updated)
+                }
+            }
+        }
+        return sanitizedResult to idToExactName
     }
 
     fun generate(
@@ -691,8 +718,10 @@ object SingBoxConfigGenerator {
             put("server_port", port)
             put("uuid", uuid)
             if (flow.isNotEmpty()) put("flow", flow)
+            put("packet_encoding", (map["packet-encoding"] ?: map["packet_encoding"])?.toString()?.ifBlank { "xudp" } ?: "xudp")
             if (tlsEnabled) put("tls", buildTlsObject(server, map, forceEnabled = true))
             buildTransportObject(map)?.let { put("transport", it) }
+            map["dialer-proxy"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { put("detour", it) }
         }
         return ConvertedNode(tag, obj, isEndpoint = false)
     }
@@ -713,6 +742,7 @@ object SingBoxConfigGenerator {
             put("security", security)
             if (tlsEnabled) put("tls", buildTlsObject(server, map, forceEnabled = true))
             buildTransportObject(map)?.let { put("transport", it) }
+            map["dialer-proxy"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { put("detour", it) }
         }
         return ConvertedNode(tag, obj, isEndpoint = false)
     }
@@ -728,6 +758,7 @@ object SingBoxConfigGenerator {
             put("password", password)
             put("tls", buildTlsObject(server, map, forceEnabled = true))
             buildTransportObject(map)?.let { put("transport", it) }
+            map["dialer-proxy"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { put("detour", it) }
         }
         return ConvertedNode(tag, obj, isEndpoint = false)
     }
@@ -777,6 +808,23 @@ object SingBoxConfigGenerator {
             put("server", server)
             put("server_port", port)
             put("password", password)
+            val portsRaw = map["ports"]?.toString()?.trim().orEmpty()
+            if (portsRaw.isNotEmpty()) {
+                val ranges = portsRaw.split(",").mapNotNull { raw ->
+                    val token = raw.trim().replace("-", ":")
+                    when {
+                        token.isEmpty() -> null
+                        ":" in token -> token
+                        token.toIntOrNull() != null -> "$token:$token"
+                        else -> null
+                    }
+                }
+                if (ranges.isNotEmpty()) {
+                    putJsonArray("server_ports") { ranges.forEach { add(JsonPrimitive(it)) } }
+                }
+            }
+            map["up"]?.toString()?.let { put("up_mbps", parseMbps(it, 50)) }
+            map["down"]?.toString()?.let { put("down_mbps", parseMbps(it, 100)) }
             if (obfs.isNotEmpty() && obfsPwd.isNotEmpty()) {
                 putJsonObject("obfs") {
                     put("type", obfs)
@@ -784,6 +832,7 @@ object SingBoxConfigGenerator {
                 }
             }
             put("tls", buildTlsObject(server, map, forceEnabled = true, includeUtls = false))
+            map["dialer-proxy"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { put("detour", it) }
         }
         return ConvertedNode(tag, obj, isEndpoint = false)
     }
@@ -901,7 +950,7 @@ object SingBoxConfigGenerator {
             put("enabled", forceEnabled)
             put("server_name", sni)
             if (insecure) put("insecure", true)
-            if (alpnList.isNotEmpty()) {
+            if (alpnList.isNotEmpty() && pbk.isEmpty()) {
                 putJsonArray("alpn") { alpnList.forEach { add(JsonPrimitive(it)) } }
             }
             if (includeUtls && (fp.isNotEmpty() || pbk.isNotEmpty())) {
@@ -935,12 +984,18 @@ object SingBoxConfigGenerator {
                     if (isHttpUpgrade) {
                         val host = headers?.entries?.firstOrNull { it.key.equals("host", ignoreCase = true) }?.value?.toString()
                         if (!host.isNullOrBlank()) put("host", host)
-                    } else if (!headers.isNullOrEmpty()) {
-                        putJsonObject("headers") {
-                            for ((k, v) in headers) {
-                                if (v != null) put(k, v.toString())
+                    } else {
+                        if (!headers.isNullOrEmpty()) {
+                            putJsonObject("headers") {
+                                for ((k, v) in headers) {
+                                    if (v != null) put(k, v.toString())
+                                }
                             }
                         }
+                        val maxEarlyData = wsOpts["max-early-data"]?.toString()?.toIntOrNull()
+                        if (maxEarlyData != null && maxEarlyData > 0) put("max_early_data", maxEarlyData)
+                        val edHeader = wsOpts["early-data-header-name"]?.toString()?.trim()
+                        if (!edHeader.isNullOrEmpty()) put("early_data_header_name", edHeader)
                     }
                 }
             }

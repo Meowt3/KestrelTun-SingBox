@@ -105,7 +105,7 @@ class PingEngine(
                     }
                 }
 
-                val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }
+                val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }.let { if (it == "https://www.gstatic.com/generate_204") DEFAULT_TEST_URL else it }
                 val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
                 val allNodesByExactName = repository.nodes.value.groupBy { SingBoxConfigGenerator.resolveExactName(it) }
                 val activeGroupId = repository.activeGroupId.value
@@ -204,7 +204,7 @@ class PingEngine(
         scope.launch {
             _pingStates.update { it + (node.id to PingState.Testing) }
             val coreAlive = apiClient.isCoreAlive()
-            val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }
+            val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }.let { if (it == "https://www.gstatic.com/generate_204") DEFAULT_TEST_URL else it }
             val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
             val exactName = SingBoxConfigGenerator.resolveExactName(node)
             val latency = if (coreAlive) {
@@ -243,7 +243,7 @@ class PingEngine(
         const val SAFE_FAST_CONCURRENCY = 64
         const val LTE_SAFE_CONCURRENCY = 12
         const val DEFAULT_TIMEOUT_MS = 3000
-        const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
+        const val DEFAULT_TEST_URL = "http://www.gstatic.com/generate_204"
 
         fun isValidLatency(latencyMs: Int?, timeoutMs: Int): Boolean =
             latencyMs != null && latencyMs in 1 until timeoutMs
