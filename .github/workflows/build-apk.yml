@@ -1,0 +1,134 @@
+name: Build KestrelTun-SingBox Release APK
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - 'README_RU.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SING_BOX_VERSION: v1.14.9
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Cache libbox.aar (${{ env.SING_BOX_VERSION }})
+        id: cache-libbox
+        uses: actions/cache@v4
+        with:
+          path: app/libs/libbox.aar
+          key: libbox-${{ env.SING_BOX_VERSION }}-api29-v1
+
+      - name: Set up Go 1.26 (when building libbox.aar)
+        if: steps.cache-libbox.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      - name: Build libbox.aar from SagerNet/sing-box (${{ env.SING_BOX_VERSION }})
+        if: steps.cache-libbox.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p app/libs
+          git clone --depth 1 --branch "${SING_BOX_VERSION}" https://github.com/SagerNet/sing-box.git /tmp/sing-box
+          cd /tmp/sing-box
+
+          go install -v github.com/sagernet/gomobile/cmd/gomobile
+          go install -v github.com/sagernet/gomobile/cmd/gobind
+          export PATH="$(go env GOPATH)/bin:${PATH}"
+
+          # Ensure NDK is set for gomobile
+          if [ -z "${ANDROID_NDK_HOME}" ] && [ -d "${ANDROID_HOME}/ndk" ]; then
+            export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/$(ls -1 "${ANDROID_HOME}/ndk" | sort -V | tail -n 1)"
+          fi
+          echo "Using ANDROID_HOME=${ANDROID_HOME}"
+          echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+
+          gomobile init
+          gomobile bind -v \
+            -o "${GITHUB_WORKSPACE}/app/libs/libbox.aar" \
+            -target android/arm64,android/arm,android/amd64 \
+            -androidapi 29 \
+            -javapkg=io.nekohasekai \
+            -libname=box \
+            -trimpath \
+            -buildvcs=false \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION#v} -s -w -buildid=" \
+            -tags "with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_low_memory,badlinkname,tfogo_checklinkname0" \
+            ./experimental/libbox
+
+          ls -lh "${GITHUB_WORKSPACE}/app/libs/libbox.aar"
+
+      - name: Restore Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/keystore.jks
+            echo "Restored persistent release keystore from KEYSTORE_BASE64 secret"
+          else
+            keytool -genkeypair -v \
+              -keystore app/keystore.jks \
+              -storepass kestreltun2026 \
+              -keypass kestreltun2026 \
+              -alias kestreltun \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=KestrelTun-SingBox, OU=Android, O=KestrelTun, L=Global, ST=Global, C=US"
+          fi
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Build Signed Release APKs (Multi-ABI + Universal)
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare APK Artifacts
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-SingBox-v2.0.0-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-SingBox-v2.0.0-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-SingBox-v2.0.0-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-SingBox-v2.0.0-x86_64-release.apk
+          ls -lh dist/
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: KestrelTun-SingBox-v2.0.0-release-apks
+          path: dist/*.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0
+          name: KestrelTun-SingBox v2.0.0 (sing-box v1.14.9 libbox Native TUN)
+          body: |
+            ### What's New in KestrelTun-SingBox v2.0.0
+            - **Single-Process `sing-box` (`libbox` v1.14.9)**: Replaced external `libmihomo.so` + `hev-socks5-tunnel` with in-process `libbox.aar` and native `stack: system` TUN.
+            - **Full Protocol & Subscription Support**: Supports native `sing-box` JSON subscriptions, Clash YAML subscriptions, Base64 lists, and direct URI links (`VLESS Reality/Vision`, `Hysteria2`, `TUIC`, `WireGuard` endpoints, `Trojan`, `VMess`, `Shadowsocks`, `SOCKS5`, `HTTP`).
+            - **Modern `sing-box` 1.14 Routing & DNS**: Optimistic DNS caching, binary `.srs` rule-sets (`SagerNet/sing-geosite`, `SagerNet/sing-geoip`), QUIC blocking, Gemini Bypass, AdBlock, RU Bypass, and Clash API for instant node switching and 64-slot parallel latency tests.
+          files: |
+            dist/KestrelTun-SingBox-v2.0.0-universal-release.apk
+            dist/KestrelTun-SingBox-v2.0.0-arm64-v8a-release.apk
+            dist/KestrelTun-SingBox-v2.0.0-armeabi-v7a-release.apk
+            dist/KestrelTun-SingBox-v2.0.0-x86_64-release.apk

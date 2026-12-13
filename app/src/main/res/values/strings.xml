@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KestrelTun</string>
+    <string name="shortcut_toggle_short">Toggle VPN</string>
+    <string name="shortcut_toggle_long">Toggle VPN (on/off)</string>
+</resources>
