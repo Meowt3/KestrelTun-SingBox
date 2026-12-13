@@ -68,7 +68,7 @@ jobs:
             -libname=box \
             -trimpath \
             -buildvcs=false \
-            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION#v} -s -w -buildid=" \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION#v} -s -w -buildid= -checklinkname=0" \
             -tags "with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_low_memory,badlinkname,tfogo_checklinkname0" \
             ./experimental/libbox
 
