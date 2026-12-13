@@ -319,9 +319,9 @@ object SingBoxConfigGenerator {
                             add(JsonPrimitive("172.19.0.1/30"))
                             add(JsonPrimitive("fdfe:dcba:9876::1/126"))
                         }
-                        put("mtu", 1500)
+                        put("mtu", 1400)
                         put("auto_route", true)
-                        put("strict_route", true)
+                        put("strict_route", false)
                         put("stack", "system")
                     })
                 }
@@ -449,16 +449,17 @@ object SingBoxConfigGenerator {
                         })
                     }
 
-                    // 5. Block QUIC (UDP:443) so Chrome & Gemini immediately fall back to TCP HTTP/2
-                    add(buildJsonObject {
-                        put("protocol", "quic")
-                        put("action", "reject")
-                    })
-                    add(buildJsonObject {
-                        put("network", "udp")
-                        put("port", 443)
-                        put("action", "reject")
-                    })
+                    // 5. Block QUIC (UDP:443) only for Gemini/Google domains so games using UDP:443 stay untouched
+                    if (routing.geminiBypassEnabled) {
+                        add(buildJsonObject {
+                            putJsonArray("domain_suffix") {
+                                GEMINI_DOMAINS.forEach { add(JsonPrimitive(it)) }
+                            }
+                            put("network", "udp")
+                            put("port", 443)
+                            put("action", "reject")
+                        })
+                    }
 
                     // 6. Gemini bypass BEFORE AdBlock so ads ruleset never blocks waa-pa / signaler-pa
                     if (routing.geminiBypassEnabled) {

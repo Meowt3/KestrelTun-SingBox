@@ -241,7 +241,7 @@ class PingEngine(
 
     companion object {
         const val SAFE_FAST_CONCURRENCY = 64
-        const val LTE_SAFE_CONCURRENCY = 24
+        const val LTE_SAFE_CONCURRENCY = 12
         const val DEFAULT_TIMEOUT_MS = 3000
         const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
 
