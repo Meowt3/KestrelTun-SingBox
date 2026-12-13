@@ -55,7 +55,25 @@ class SingBoxManager(private val context: Context) {
         return configFile
     }
 
+    val rulesetDir: File
+        get() = File(workDir, "ruleset").apply { mkdirs() }
+
+    fun ensureBundledRulesets() {
+        val targetDir = rulesetDir
+        val files = listOf("ads.srs", "ru-domain.srs", "ru-ip.srs")
+        for (name in files) {
+            val dst = File(targetDir, name)
+            if (dst.exists() && dst.length() > 100L) continue
+            runCatching {
+                context.assets.open("ruleset/$name").use { input ->
+                    dst.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
+    }
+
     private fun ensureSetup() {
+        ensureBundledRulesets()
         if (isSetupDone) return
         val options = SetupOptions().apply {
             basePath = workDir.absolutePath

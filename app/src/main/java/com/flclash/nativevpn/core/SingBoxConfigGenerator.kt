@@ -20,6 +20,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.yaml.snakeyaml.Yaml
+import java.io.File
 import java.net.URI
 
 object SingBoxConfigGenerator {
@@ -175,7 +176,8 @@ object SingBoxConfigGenerator {
         routing: RoutingConfig,
         autoPing: AutoPingConfig,
         repository: SettingsRepository,
-        includeTun: Boolean = true
+        includeTun: Boolean = true,
+        rulesetDir: File? = null
     ): String {
         val (convertedNodes, idToExactName) = normalizeNodes(allNodes)
         lastIdToExactName = idToExactName
@@ -206,7 +208,8 @@ object SingBoxConfigGenerator {
             savedExact = savedExact,
             validCustomGroups = validCustomGroups,
             routing = routing,
-            includeTun = includeTun
+            includeTun = includeTun,
+            rulesetDir = rulesetDir
         )
         return prettyJson.encodeToString(JsonObject.serializer(), config)
     }
@@ -241,7 +244,8 @@ object SingBoxConfigGenerator {
         savedExact: String?,
         validCustomGroups: List<Pair<String, List<String>>>,
         routing: RoutingConfig,
-        includeTun: Boolean
+        includeTun: Boolean,
+        rulesetDir: File? = null
     ): JsonObject {
         val directDns = routing.directDns.ifBlank { "77.88.8.8" }
         val remoteDns = routing.remoteDns.ifBlank { "https://1.1.1.1/dns-query" }
@@ -282,7 +286,9 @@ object SingBoxConfigGenerator {
                             put("server", "dns-gemini")
                         })
                     }
-                    if (routing.adBlockEnabled && routing.useRuleProviders) {
+                    val hasAdsRuleSet = includeTun && routing.useRuleProviders && routing.adBlockEnabled &&
+                        (rulesetDir == null || File(rulesetDir, "ads.srs").let { it.exists() && it.length() > 100L })
+                    if (hasAdsRuleSet) {
                         add(buildJsonObject {
                             putJsonArray("rule_set") { add(JsonPrimitive("ads")) }
                             put("action", "reject")
@@ -464,9 +470,16 @@ object SingBoxConfigGenerator {
                         })
                     }
 
+                    val localAds = rulesetDir?.let { File(it, "ads.srs") }?.takeIf { it.exists() && it.length() > 100L }
+                    val localRuDomain = rulesetDir?.let { File(it, "ru-domain.srs") }?.takeIf { it.exists() && it.length() > 100L }
+                    val localRuIp = rulesetDir?.let { File(it, "ru-ip.srs") }?.takeIf { it.exists() && it.length() > 100L }
+                    val useAdsRs = includeTun && routing.useRuleProviders && routing.adBlockEnabled && (rulesetDir == null || localAds != null)
+                    val useRuDomainRs = includeTun && routing.useRuleProviders && routing.ruBypassEnabled && (rulesetDir == null || localRuDomain != null)
+                    val useRuIpRs = includeTun && routing.useRuleProviders && routing.ruBypassEnabled && (rulesetDir == null || localRuIp != null)
+
                     // 7. AdBlock
                     if (routing.adBlockEnabled) {
-                        if (routing.useRuleProviders) {
+                        if (useAdsRs) {
                             add(buildJsonObject {
                                 putJsonArray("rule_set") { add(JsonPrimitive("ads")) }
                                 put("action", "reject")
@@ -488,11 +501,11 @@ object SingBoxConfigGenerator {
                             }
                             put("outbound", DIRECT_TAG)
                         })
-                        if (routing.useRuleProviders) {
+                        if (useRuDomainRs || useRuIpRs) {
                             add(buildJsonObject {
                                 putJsonArray("rule_set") {
-                                    add(JsonPrimitive("ru-domain"))
-                                    add(JsonPrimitive("ru-ip"))
+                                    if (useRuDomainRs) add(JsonPrimitive("ru-domain"))
+                                    if (useRuIpRs) add(JsonPrimitive("ru-ip"))
                                 }
                                 put("outbound", DIRECT_TAG)
                             })
@@ -500,35 +513,23 @@ object SingBoxConfigGenerator {
                     }
                 }
 
-                if (routing.useRuleProviders && (routing.adBlockEnabled || routing.ruBypassEnabled)) {
+                val localAds = rulesetDir?.let { File(it, "ads.srs") }?.takeIf { it.exists() && it.length() > 100L }
+                val localRuDomain = rulesetDir?.let { File(it, "ru-domain.srs") }?.takeIf { it.exists() && it.length() > 100L }
+                val localRuIp = rulesetDir?.let { File(it, "ru-ip.srs") }?.takeIf { it.exists() && it.length() > 100L }
+                val useAdsRs = includeTun && routing.useRuleProviders && routing.adBlockEnabled && (rulesetDir == null || localAds != null)
+                val useRuDomainRs = includeTun && routing.useRuleProviders && routing.ruBypassEnabled && (rulesetDir == null || localRuDomain != null)
+                val useRuIpRs = includeTun && routing.useRuleProviders && routing.ruBypassEnabled && (rulesetDir == null || localRuIp != null)
+
+                if (useAdsRs || useRuDomainRs || useRuIpRs) {
                     putJsonArray("rule_set") {
-                        if (routing.adBlockEnabled) {
-                            add(buildJsonObject {
-                                put("tag", "ads")
-                                put("type", "remote")
-                                put("format", "binary")
-                                put("url", "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs")
-                                put("download_detour", MAIN_GROUP_NAME)
-                                put("update_interval", "1d")
-                            })
+                        if (useAdsRs) {
+                            add(buildRuleSetEntry("ads", localAds, "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs"))
                         }
-                        if (routing.ruBypassEnabled) {
-                            add(buildJsonObject {
-                                put("tag", "ru-domain")
-                                put("type", "remote")
-                                put("format", "binary")
-                                put("url", "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs")
-                                put("download_detour", MAIN_GROUP_NAME)
-                                put("update_interval", "1d")
-                            })
-                            add(buildJsonObject {
-                                put("tag", "ru-ip")
-                                put("type", "remote")
-                                put("format", "binary")
-                                put("url", "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs")
-                                put("download_detour", MAIN_GROUP_NAME)
-                                put("update_interval", "1d")
-                            })
+                        if (useRuDomainRs) {
+                            add(buildRuleSetEntry("ru-domain", localRuDomain, "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs"))
+                        }
+                        if (useRuIpRs) {
+                            add(buildRuleSetEntry("ru-ip", localRuIp, "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs"))
                         }
                     }
                 }
@@ -546,6 +547,21 @@ object SingBoxConfigGenerator {
             }
         }
     }
+
+    private fun buildRuleSetEntry(tag: String, localFile: File?, remoteUrl: String): JsonObject =
+        buildJsonObject {
+            put("tag", tag)
+            put("format", "binary")
+            if (localFile != null) {
+                put("type", "local")
+                put("path", localFile.absolutePath)
+            } else {
+                put("type", "remote")
+                put("url", remoteUrl)
+                put("download_detour", DIRECT_TAG)
+                put("update_interval", "1d")
+            }
+        }
 
     private fun buildDnsServerJson(tag: String, rawAddr: String, detour: String?): JsonObject {
         val trimmed = rawAddr.trim()

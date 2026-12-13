@@ -143,6 +143,7 @@ class FlClashVpnService : VpnService() {
             return
         }
 
+        pm.ensureBundledRulesets()
         val configJson = SingBoxConfigGenerator.generate(
             allNodes = repo.nodes.value,
             customGroups = repo.customGroups.value,
@@ -150,7 +151,8 @@ class FlClashVpnService : VpnService() {
             routing = repo.routingConfig.value,
             autoPing = repo.autoPingConfig.value,
             repository = repo,
-            includeTun = true
+            includeTun = true,
+            rulesetDir = pm.rulesetDir
         )
 
         val (includePkgs, excludePkgs) = resolveSplitPackages()
@@ -175,15 +177,16 @@ class FlClashVpnService : VpnService() {
         }
 
         var coreReady = false
-        repeat(20) {
+        repeat(30) {
             if (api.isCoreAlive()) {
                 coreReady = true
                 return@repeat
             }
-            delay(120)
+            delay(150)
         }
 
         if (!coreReady) {
+            pm.appendLog("[ERROR] clash-api not responding on 127.0.0.1:${SingBoxConfigGenerator.CONTROLLER_PORT}")
             pm.stopAll()
             _runtimeState.update {
                 it.copy(
@@ -233,6 +236,7 @@ class FlClashVpnService : VpnService() {
     private suspend fun reloadRunningCore() {
         val app = application as FlClashApp
         val repo = app.repository
+        pm.ensureBundledRulesets()
         val configJson = SingBoxConfigGenerator.generate(
             allNodes = repo.nodes.value,
             customGroups = repo.customGroups.value,
@@ -240,7 +244,8 @@ class FlClashVpnService : VpnService() {
             routing = repo.routingConfig.value,
             autoPing = repo.autoPingConfig.value,
             repository = repo,
-            includeTun = true
+            includeTun = true,
+            rulesetDir = pm.rulesetDir
         )
         val (includePkgs, excludePkgs) = resolveSplitPackages()
         val ok = app.processManager.startOrReload(
