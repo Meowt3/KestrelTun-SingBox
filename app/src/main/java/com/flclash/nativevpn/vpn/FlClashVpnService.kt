@@ -236,7 +236,7 @@ class FlClashVpnService : VpnService() {
     private suspend fun reloadRunningCore() {
         val app = application as FlClashApp
         val repo = app.repository
-        pm.ensureBundledRulesets()
+        app.processManager.ensureBundledRulesets()
         val configJson = SingBoxConfigGenerator.generate(
             allNodes = repo.nodes.value,
             customGroups = repo.customGroups.value,
@@ -245,7 +245,7 @@ class FlClashVpnService : VpnService() {
             autoPing = repo.autoPingConfig.value,
             repository = repo,
             includeTun = true,
-            rulesetDir = pm.rulesetDir
+            rulesetDir = app.processManager.rulesetDir
         )
         val (includePkgs, excludePkgs) = resolveSplitPackages()
         val ok = app.processManager.startOrReload(
