@@ -276,7 +276,7 @@ class AutoTestScheduler(
                     if (pingEngine.isTesting.value) return
                     if (!hasUnderlyingInternet()) return
 
-                    val delayMs = apiClient.testProxyDelay(exactName, cfg.testUrl, cfg.timeoutMs)
+                    val delayMs = apiClient.testProxyDelay(exactName, cfg.testUrl.trim().ifBlank { PingEngine.DEFAULT_TEST_URL }.let { if (it == "https://www.gstatic.com/generate_204") PingEngine.DEFAULT_TEST_URL else it }, cfg.timeoutMs)
                     if (PingEngine.isValidLatency(delayMs, cfg.timeoutMs)) {
                         // Node responded -> was only a micro-glitch or single bad host, enter short healthy cooldown
                         lastHealthyCheckMillis = System.currentTimeMillis()
@@ -348,7 +348,7 @@ class AutoTestScheduler(
 
                 // Pre-verify candidate latency BEFORE switching live VPN traffic
                 val exactName = SingBoxConfigGenerator.resolveExactName(candidate)
-                val verifiedMs = apiClient.testProxyDelay(exactName, cfg.testUrl, cfg.timeoutMs)
+                val verifiedMs = apiClient.testProxyDelay(exactName, cfg.testUrl.trim().ifBlank { PingEngine.DEFAULT_TEST_URL }.let { if (it == "https://www.gstatic.com/generate_204") PingEngine.DEFAULT_TEST_URL else it }, cfg.timeoutMs)
                 if (PingEngine.isValidLatency(verifiedMs, cfg.timeoutMs)) {
                     val ms = verifiedMs!!
                     failedNodeCooldownUntilMs.remove(candidate.id)
@@ -462,7 +462,7 @@ class AutoTestScheduler(
             if (currentNode != null && apiClient.isCoreAlive()) {
                 val delayMs = apiClient.testProxyDelay(
                     SingBoxConfigGenerator.resolveExactName(currentNode),
-                    cfg.testUrl,
+                    cfg.testUrl.trim().ifBlank { PingEngine.DEFAULT_TEST_URL }.let { if (it == "https://www.gstatic.com/generate_204") PingEngine.DEFAULT_TEST_URL else it },
                     cfg.timeoutMs
                 )
                 if (delayMs != null && delayMs in 1..cfg.goodLatencyThresholdMs) {

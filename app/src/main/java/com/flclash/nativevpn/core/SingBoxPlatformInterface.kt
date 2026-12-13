@@ -80,10 +80,12 @@ class SingBoxPlatformInterface(
             builder.addAddress(prefix.address(), prefix.prefix())
         }
 
+        var hasIpv6Address = false
         val inet6Address = options.inet6Address
         while (inet6Address.hasNext()) {
             val prefix = inet6Address.next()
             builder.addAddress(prefix.address(), prefix.prefix())
+            hasIpv6Address = true
         }
 
         if (options.autoRoute) {
@@ -108,14 +110,16 @@ class SingBoxPlatformInterface(
                     builder.addRoute("0.0.0.0", 0)
                 }
 
-                val inet6Route = options.inet6RouteAddress
-                if (inet6Route.hasNext()) {
-                    while (inet6Route.hasNext()) {
-                        val p = inet6Route.next()
-                        builder.addRoute(p.address(), p.prefix())
+                if (hasIpv6Address) {
+                    val inet6Route = options.inet6RouteAddress
+                    if (inet6Route.hasNext()) {
+                        while (inet6Route.hasNext()) {
+                            val p = inet6Route.next()
+                            builder.addRoute(p.address(), p.prefix())
+                        }
+                    } else {
+                        builder.addRoute("::", 0)
                     }
-                } else {
-                    builder.addRoute("::", 0)
                 }
 
                 val inet4Exclude = options.inet4RouteExcludeAddress
@@ -147,14 +151,16 @@ class SingBoxPlatformInterface(
                     builder.addRoute("0.0.0.0", 0)
                 }
 
-                val inet6Range = options.inet6RouteRange
-                if (inet6Range.hasNext()) {
-                    while (inet6Range.hasNext()) {
-                        val p = inet6Range.next()
-                        builder.addRoute(p.address(), p.prefix())
+                if (hasIpv6Address) {
+                    val inet6Range = options.inet6RouteRange
+                    if (inet6Range.hasNext()) {
+                        while (inet6Range.hasNext()) {
+                            val p = inet6Range.next()
+                            builder.addRoute(p.address(), p.prefix())
+                        }
+                    } else {
+                        builder.addRoute("::", 0)
                     }
-                } else {
-                    builder.addRoute("::", 0)
                 }
             }
 
@@ -180,7 +186,7 @@ class SingBoxPlatformInterface(
         val pfd = builder.establish() ?: error("android: VpnService.Builder.establish() returned null")
         activeTunPfd = pfd
         onTunOpened?.invoke(pfd)
-        onLog?.invoke("[TUN] libbox native TUN opened (fd=${pfd.fd}, mtu=${options.mtu}, stack=system)")
+        onLog?.invoke("[TUN] libbox native TUN opened (fd=${pfd.fd}, mtu=${options.mtu}, stack=gvisor)")
         return pfd.fd
     }
 
@@ -253,7 +259,7 @@ class SingBoxPlatformInterface(
                 connectivityManager.registerDefaultNetworkCallback(callback)
             }
         }
-        connectivityManager.activeNetwork?.let { notifyInterface(it, listener) }
+        findUnderlyingNonVpnNetwork()?.let { notifyInterface(it, listener) }
     }
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
@@ -262,13 +268,34 @@ class SingBoxPlatformInterface(
         runCatching { connectivityManager.unregisterNetworkCallback(cb) }
     }
 
+    private fun findUnderlyingNonVpnNetwork(): Network? {
+        val active = connectivityManager.activeNetwork
+        if (active != null) {
+            val caps = connectivityManager.getNetworkCapabilities(active)
+            if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) {
+                return active
+            }
+        }
+        return runCatching {
+            connectivityManager.allNetworks.firstOrNull { net ->
+                val caps = connectivityManager.getNetworkCapabilities(net)
+                caps != null &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }.getOrNull()
+    }
+
     private fun notifyInterface(network: Network, listener: InterfaceUpdateListener) {
         runCatching {
+            val caps = connectivityManager.getNetworkCapabilities(network) ?: return
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return
             val lp = connectivityManager.getLinkProperties(network) ?: return
-            val caps = connectivityManager.getNetworkCapabilities(network)
             val ifName = lp.interfaceName ?: return
             val ifIndex = runCatching { NetworkInterface.getByName(ifName)?.index ?: -1 }.getOrDefault(-1)
-            val isExpensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
+            val isExpensive = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             listener.updateDefaultInterface(ifName, ifIndex, isExpensive, false)
         }
     }

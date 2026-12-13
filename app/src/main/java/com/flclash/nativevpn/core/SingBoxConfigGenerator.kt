@@ -344,12 +344,11 @@ object SingBoxConfigGenerator {
                         put("tag", "tun-in")
                         putJsonArray("address") {
                             add(JsonPrimitive("172.19.0.1/30"))
-                            add(JsonPrimitive("fdfe:dcba:9876::1/126"))
                         }
                         put("mtu", 1400)
                         put("auto_route", true)
                         put("strict_route", false)
-                        put("stack", "system")
+                        put("stack", "gvisor")
                     })
                 }
                 add(buildJsonObject {
@@ -434,7 +433,7 @@ object SingBoxConfigGenerator {
 
                 putJsonArray("rules") {
                     // 1. Sniff & hijack DNS (sing-box 1.11+ rule actions)
-                    add(buildJsonObject { put("action", "sniff") })
+                    add(buildJsonObject { put("action", "sniff"); put("timeout", "150ms") })
                     add(buildJsonObject {
                         put("protocol", "dns")
                         put("action", "hijack-dns")

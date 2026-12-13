@@ -113,30 +113,30 @@ jobs:
       - name: Prepare APK Artifacts
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-SingBox-v2.0.3-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-SingBox-v2.0.3-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-SingBox-v2.0.3-armeabi-v7a-release.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-SingBox-v2.0.3-x86_64-release.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/KestrelTun-SingBox-v2.0.4-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/KestrelTun-SingBox-v2.0.4-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/KestrelTun-SingBox-v2.0.4-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/KestrelTun-SingBox-v2.0.4-x86_64-release.apk
           ls -lh dist/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KestrelTun-SingBox-v2.0.3-release-apks
+          name: KestrelTun-SingBox-v2.0.4-release-apks
           path: dist/*.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.3
-          name: KestrelTun-SingBox v2.0.3 (sing-box v1.14.9 libbox Native TUN)
+          tag_name: v2.0.4
+          name: KestrelTun-SingBox v2.0.4 (sing-box v1.14.9 libbox Native TUN)
           body: |
-            ### What's New in KestrelTun-SingBox v2.0.3
+            ### What's New in KestrelTun-SingBox v2.0.4
             - **Single-Process `sing-box` (`libbox` v1.14.9)**: Replaced external `libmihomo.so` + `hev-socks5-tunnel` with in-process `libbox.aar` and native `stack: system` TUN.
             - **Full Protocol & Subscription Support**: Supports native `sing-box` JSON subscriptions, Clash YAML subscriptions, Base64 lists, and direct URI links (`VLESS Reality/Vision`, `Hysteria2`, `TUIC`, `WireGuard` endpoints, `Trojan`, `VMess`, `Shadowsocks`, `SOCKS5`, `HTTP`).
             - **Modern `sing-box` 1.14 Routing & DNS**: Optimistic DNS caching, binary `.srs` rule-sets (`SagerNet/sing-geosite`, `SagerNet/sing-geoip`), QUIC blocking, Gemini Bypass, AdBlock, RU Bypass, and Clash API for instant node switching and 64-slot parallel latency tests.
           files: |
-            dist/KestrelTun-SingBox-v2.0.3-universal-release.apk
-            dist/KestrelTun-SingBox-v2.0.3-arm64-v8a-release.apk
-            dist/KestrelTun-SingBox-v2.0.3-armeabi-v7a-release.apk
-            dist/KestrelTun-SingBox-v2.0.3-x86_64-release.apk
+            dist/KestrelTun-SingBox-v2.0.4-universal-release.apk
+            dist/KestrelTun-SingBox-v2.0.4-arm64-v8a-release.apk
+            dist/KestrelTun-SingBox-v2.0.4-armeabi-v7a-release.apk
+            dist/KestrelTun-SingBox-v2.0.4-x86_64-release.apk

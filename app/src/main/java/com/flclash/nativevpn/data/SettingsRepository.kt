@@ -239,7 +239,14 @@ class SettingsRepository(context: Context) {
 
     private fun loadAutoPingConfig(): AutoPingConfig {
         val raw = prefs.getString(KEY_AUTO_PING, null) ?: return AutoPingConfig()
-        return runCatching { json.decodeFromString<AutoPingConfig>(raw) }.getOrDefault(AutoPingConfig())
+        val loaded = runCatching { json.decodeFromString<AutoPingConfig>(raw) }.getOrDefault(AutoPingConfig())
+        return if (loaded.testUrl.trim() == "https://www.gstatic.com/generate_204") {
+            val migrated = loaded.copy(testUrl = "http://www.gstatic.com/generate_204")
+            prefs.edit().putString(KEY_AUTO_PING, json.encodeToString(migrated)).apply()
+            migrated
+        } else {
+            loaded
+        }
     }
 
     private fun loadThemeConfig(): ThemeConfig {
