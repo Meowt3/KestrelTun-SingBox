@@ -82,7 +82,7 @@ class SingBoxManager(private val context: Context) {
             fixAndroidStack = true
             logMaxLines = 120
             oomKillerEnabled = true
-            oomMemoryLimit = 128L * 1024L * 1024L
+            oomMemoryLimit = 256L * 1024L * 1024L
         }
         Libbox.setup(options)
         isSetupDone = true

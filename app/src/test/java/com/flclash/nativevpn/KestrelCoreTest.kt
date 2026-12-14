@@ -87,7 +87,7 @@ class KestrelCoreTest {
     @Test
     fun pingEngineConstants_matchSafeFastDefaults() {
         assertEquals(64, PingEngine.SAFE_FAST_CONCURRENCY)
-        assertEquals(3000, PingEngine.DEFAULT_TIMEOUT_MS)
+        assertEquals(5000, PingEngine.DEFAULT_TIMEOUT_MS)
         assertEquals("http://www.gstatic.com/generate_204", PingEngine.DEFAULT_TEST_URL)
     }
 
@@ -342,5 +342,42 @@ class KestrelCoreTest {
         assertTrue(cfg.contains("\"Sec-WebSocket-Protocol\""))
         assertTrue(cfg.contains("\"443:443\""))
         assertTrue(cfg.contains("\"20000:50000\""))
+    }
+
+    @Test
+    fun stringPreservingYaml_preservesOctalAndLeadingZeroRealityShortId() {
+        val nodes = SubscriptionParser.parse(
+            """
+            proxies:
+              - name: "Reality-Octal-SID"
+                type: vless
+                server: 1.1.1.1
+                port: 443
+                uuid: 11111111-1111-1111-1111-111111111111
+                tls: true
+                servername: www.microsoft.com
+                client-fingerprint: invalid_fp
+                reality-opts:
+                  public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  short-id: 01234567
+              - name: "Reality-Sci-SID"
+                type: vless
+                server: 2.2.2.2
+                port: 443
+                uuid: 22222222-2222-2222-2222-222222222222
+                tls: true
+                servername: www.microsoft.com
+                reality-opts:
+                  public-key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+                  short-id: 1234e5
+            """.trimIndent(),
+            "sub-yaml"
+        )
+        val cfg = SingBoxConfigGenerator.generateFromNodes(nodes, RoutingConfig(), includeTun = true)
+        assertTrue("Leading-zero octal short-id must stay verbatim", cfg.contains("\"short_id\": \"01234567\""))
+        assertTrue("Scientific-looking hex short-id must stay verbatim", cfg.contains("\"short_id\": \"1234e5\""))
+        assertTrue("Invalid uTLS fingerprint should fallback to chrome", cfg.contains("\"fingerprint\": \"chrome\""))
+        assertTrue("Default domain resolver must use local Android DNS", cfg.contains("\"default_domain_resolver\": \"dns-local\""))
+        assertTrue("Default remote DNS should use fast TCP over PROXY", cfg.contains("\"type\": \"tcp\""))
     }
 }

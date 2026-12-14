@@ -35,7 +35,7 @@ class MihomoApiClient(
             maxRequestsPerHost = 96
         })
         .connectTimeout(2, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(4, TimeUnit.SECONDS)
         .build()
 

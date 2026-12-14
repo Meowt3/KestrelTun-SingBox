@@ -240,13 +240,20 @@ class SettingsRepository(context: Context) {
     private fun loadAutoPingConfig(): AutoPingConfig {
         val raw = prefs.getString(KEY_AUTO_PING, null) ?: return AutoPingConfig()
         val loaded = runCatching { json.decodeFromString<AutoPingConfig>(raw) }.getOrDefault(AutoPingConfig())
-        return if (loaded.testUrl.trim() == "https://www.gstatic.com/generate_204") {
-            val migrated = loaded.copy(testUrl = "http://www.gstatic.com/generate_204")
-            prefs.edit().putString(KEY_AUTO_PING, json.encodeToString(migrated)).apply()
-            migrated
-        } else {
-            loaded
+        var migrated = loaded
+        var changed = false
+        if (migrated.testUrl.trim() == "https://www.gstatic.com/generate_204") {
+            migrated = migrated.copy(testUrl = "http://www.gstatic.com/generate_204")
+            changed = true
         }
+        if (migrated.timeoutMs == 3000) {
+            migrated = migrated.copy(timeoutMs = 5000)
+            changed = true
+        }
+        if (changed) {
+            prefs.edit().putString(KEY_AUTO_PING, json.encodeToString(migrated)).apply()
+        }
+        return migrated
     }
 
     private fun loadThemeConfig(): ThemeConfig {

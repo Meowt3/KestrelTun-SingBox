@@ -7,7 +7,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.yaml.snakeyaml.DumperOptions
+import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.nodes.Tag
+import org.yaml.snakeyaml.representer.Representer
+import org.yaml.snakeyaml.resolver.Resolver
 import java.net.URI
 import java.net.URLDecoder
 import java.util.Base64
@@ -109,7 +114,7 @@ object SubscriptionParser {
     @Suppress("UNCHECKED_CAST")
     private fun parseClashYaml(yamlText: String, subscriptionId: String): List<ProxyNode> {
         return runCatching {
-            val yaml = Yaml()
+            val yaml = createStringPreservingYaml()
             val root = yaml.load<Any>(yamlText) as? Map<String, Any?> ?: return emptyList()
             val proxies = root["proxies"] as? List<Map<String, Any?>> ?: return emptyList()
             val cleanMaps = proxies.mapNotNull { rawMap ->
@@ -568,6 +573,25 @@ object SubscriptionParser {
             ?: return null
         val text = String(bytes, Charsets.UTF_8)
         return if (text.contains("://") || text.contains("{") || text.contains("proxies:") || text.contains(":")) text else null
+    }
+
+
+    private class StringOnlyResolver : Resolver() {
+        override fun addImplicitResolvers() {
+            // Preserve INT/FLOAT/TIMESTAMP as exact verbatim strings so Reality short-id
+            // (e.g. 01234567, 001234, 1234e5) and numeric passwords are never corrupted.
+            addImplicitResolver(Tag.BOOL, BOOL, "yYnNtTfFoO", 10)
+            addImplicitResolver(Tag.NULL, NULL, "~nN\u0000", 10)
+            addImplicitResolver(Tag.NULL, EMPTY, null, 10)
+        }
+    }
+
+    fun createStringPreservingYaml(): Yaml {
+        val loaderOpts = LoaderOptions().apply {
+            codePointLimit = 16 * 1024 * 1024
+        }
+        val dumperOpts = DumperOptions()
+        return Yaml(SafeConstructor(loaderOpts), Representer(dumperOpts), dumperOpts, StringOnlyResolver())
     }
 
     private data class Quad(val a: String, val b: String, val c: String, val d: Int)

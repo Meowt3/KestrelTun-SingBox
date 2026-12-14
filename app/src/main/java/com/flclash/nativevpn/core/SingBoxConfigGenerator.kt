@@ -1,6 +1,7 @@
 package com.flclash.nativevpn.core
 
 import com.flclash.nativevpn.data.SettingsRepository
+import com.flclash.nativevpn.data.SubscriptionParser
 import com.flclash.nativevpn.model.AutoPingConfig
 import com.flclash.nativevpn.model.CustomProxyGroup
 import com.flclash.nativevpn.model.GeminiBypassMode
@@ -148,7 +149,7 @@ object SingBoxConfigGenerator {
     )
 
     private fun normalizeNodes(nodes: List<ProxyNode>): Pair<List<ConvertedNode>, Map<String, String>> {
-        val yaml = Yaml()
+        val yaml = SubscriptionParser.createStringPreservingYaml()
         val seenNames = HashSet<String>(RESERVED_TAGS)
         val result = ArrayList<ConvertedNode>(nodes.size)
         val idToExactName = HashMap<String, String>(nodes.size)
@@ -295,11 +296,24 @@ object SingBoxConfigGenerator {
                 put("timestamp", true)
             }
 
-            // sing-box 1.12+ / 1.14+ typed DNS configuration
+            // sing-box 1.12+ / 1.14+ typed DNS configuration using Android LocalDNSTransport
+            val useLocalForDirect = directDns == "77.88.8.8" || directDns == "udp://77.88.8.8" || directDns.equals("local", ignoreCase = true)
+            val directDnsTag = if (useLocalForDirect) "dns-local" else "dns-direct"
+            val effectiveRemoteDns = if (remoteDns.equals("https://1.1.1.1/dns-query", ignoreCase = true)) {
+                "tcp://1.1.1.1"
+            } else {
+                remoteDns
+            }
             putJsonObject("dns") {
                 putJsonArray("servers") {
-                    add(buildDnsServerJson("dns-remote", remoteDns, detour = MAIN_GROUP_NAME))
-                    add(buildDnsServerJson("dns-direct", directDns, detour = null))
+                    add(buildJsonObject {
+                        put("tag", "dns-local")
+                        put("type", "local")
+                    })
+                    add(buildDnsServerJson("dns-remote", effectiveRemoteDns, detour = MAIN_GROUP_NAME))
+                    if (!useLocalForDirect) {
+                        add(buildDnsServerJson("dns-direct", directDns, detour = null))
+                    }
                     if (routing.geminiBypassEnabled && routing.geminiBypassMode == GeminiBypassMode.CUSTOM_DNS) {
                         add(buildDnsServerJson("dns-gemini", customGeminiDns, detour = null))
                     }
@@ -330,12 +344,12 @@ object SingBoxConfigGenerator {
                                 add(JsonPrimitive("su"))
                                 add(JsonPrimitive("xn--p1ai"))
                             }
-                            put("server", "dns-direct")
+                            put("server", directDnsTag)
                         })
                         if (hasRuDomainRuleSet) {
                             add(buildJsonObject {
                                 putJsonArray("rule_set") { add(JsonPrimitive("ru-domain")) }
-                                put("server", "dns-direct")
+                                put("server", directDnsTag)
                             })
                         }
                     }
@@ -436,7 +450,7 @@ object SingBoxConfigGenerator {
 
             putJsonObject("route") {
                 put("auto_detect_interface", true)
-                put("default_domain_resolver", "dns-direct")
+                put("default_domain_resolver", "dns-local")
                 put("final", MAIN_GROUP_NAME)
 
                 putJsonArray("rules") {
@@ -612,7 +626,7 @@ object SingBoxConfigGenerator {
                     if (port != null && port != 443) put("server_port", port)
                     put("path", path)
                     if (!isIpLiteral(host)) {
-                        put("domain_resolver", "dns-direct")
+                        put("domain_resolver", "dns-local")
                     }
                 }
                 trimmed.startsWith("tls://", ignoreCase = true) -> {
@@ -623,7 +637,7 @@ object SingBoxConfigGenerator {
                     put("server", host)
                     if (port != null && port != 853) put("server_port", port)
                     if (!isIpLiteral(host)) {
-                        put("domain_resolver", "dns-direct")
+                        put("domain_resolver", "dns-local")
                     }
                 }
                 trimmed.startsWith("quic://", ignoreCase = true) -> {
@@ -632,13 +646,19 @@ object SingBoxConfigGenerator {
                     put("type", "quic")
                     put("server", host)
                     if (!isIpLiteral(host)) {
-                        put("domain_resolver", "dns-direct")
+                        put("domain_resolver", "dns-local")
                     }
                 }
+                trimmed.startsWith("tcp://", ignoreCase = true) -> {
+                    val clean = trimmed.removePrefix("tcp://")
+                    val host = clean.substringBefore(":").ifBlank { "1.1.1.1" }
+                    val port = clean.substringAfter(":", "").toIntOrNull()
+                    put("type", "tcp")
+                    put("server", host)
+                    if (port != null && port != 53) put("server_port", port)
+                }
                 else -> {
-                    val clean = trimmed
-                        .removePrefix("udp://")
-                        .removePrefix("tcp://")
+                    val clean = trimmed.removePrefix("udp://")
                     val host = clean.substringBefore(":").ifBlank { "77.88.8.8" }
                     val port = clean.substringAfter(":", "").toIntOrNull()
                     put("type", "udp")
@@ -817,7 +837,7 @@ object SingBoxConfigGenerator {
             put("password", password)
             val portsRaw = map["ports"]?.toString()?.trim().orEmpty()
             if (portsRaw.isNotEmpty()) {
-                val ranges = portsRaw.split(",").mapNotNull { raw ->
+                val ranges = portsRaw.split(",", "/").mapNotNull { raw ->
                     val token = raw.trim().replace("-", ":")
                     when {
                         token.isEmpty() -> null
@@ -832,7 +852,7 @@ object SingBoxConfigGenerator {
             }
             map["up"]?.toString()?.let { put("up_mbps", parseMbps(it, 50)) }
             map["down"]?.toString()?.let { put("down_mbps", parseMbps(it, 100)) }
-            if (obfs.isNotEmpty() && obfsPwd.isNotEmpty()) {
+            if (obfs.isNotEmpty() && !obfs.equals("none", ignoreCase = true) && obfsPwd.isNotEmpty()) {
                 putJsonObject("obfs") {
                     put("type", obfs)
                     put("password", obfsPwd)
@@ -963,7 +983,9 @@ object SingBoxConfigGenerator {
             if (includeUtls && (fp.isNotEmpty() || pbk.isNotEmpty())) {
                 putJsonObject("utls") {
                     put("enabled", true)
-                    put("fingerprint", fp.ifBlank { "chrome" })
+                    val validFps = setOf("chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized")
+                    val safeFp = fp.lowercase().takeIf { it in validFps } ?: "chrome"
+                    put("fingerprint", safeFp)
                 }
             }
             if (pbk.isNotEmpty()) {
@@ -1028,7 +1050,7 @@ object SingBoxConfigGenerator {
             }
             "grpc" -> {
                 val grpcOpts = map["grpc-opts"] as? Map<String, Any?> ?: emptyMap()
-                val serviceName = grpcOpts["grpc-service-name"]?.toString().orEmpty()
+                val serviceName = (grpcOpts["grpc-service-name"] ?: grpcOpts["service-name"])?.toString().orEmpty()
                 buildJsonObject {
                     put("type", "grpc")
                     if (serviceName.isNotEmpty()) put("service_name", serviceName)

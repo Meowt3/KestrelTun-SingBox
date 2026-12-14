@@ -128,7 +128,7 @@ data class AutoPingConfig(
     val hideTimeouts: Boolean = false,
     val closeConnectionsOnSwitch: Boolean = true,
     val testUrl: String = "http://www.gstatic.com/generate_204",
-    val timeoutMs: Int = 3000,
+    val timeoutMs: Int = 5000,
     val maxConcurrency: Int = 64
 )
 

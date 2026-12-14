@@ -106,7 +106,7 @@ class PingEngine(
                 }
 
                 val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }.let { if (it == "https://www.gstatic.com/generate_204") DEFAULT_TEST_URL else it }
-                val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
+                val timeoutMs = config.timeoutMs.coerceIn(3000, 8000)
                 val allNodesByExactName = repository.nodes.value.groupBy { SingBoxConfigGenerator.resolveExactName(it) }
                 val activeGroupId = repository.activeGroupId.value
                 val customGroupName = repository.customGroups.value
@@ -162,10 +162,13 @@ class PingEngine(
                         async {
                             semaphore.withPermit {
                                 val exactName = SingBoxConfigGenerator.resolveExactName(node)
-                                val latency = if (coreAlive) {
+                                var latency = if (coreAlive) {
                                     apiClient.testProxyDelay(exactName, testUrl, timeoutMs)
                                 } else {
                                     measureTcpPing(node.server, node.port, timeoutMs)
+                                }
+                                if (!isValidLatency(latency, timeoutMs) && coreAlive && previousStates[node.id] is PingState.Success) {
+                                    latency = apiClient.testProxyDelay(exactName, testUrl, timeoutMs)
                                 }
                                 val state = if (isValidLatency(latency, timeoutMs)) {
                                     PingState.Success(latency!!)
@@ -205,7 +208,7 @@ class PingEngine(
             _pingStates.update { it + (node.id to PingState.Testing) }
             val coreAlive = apiClient.isCoreAlive()
             val testUrl = config.testUrl.trim().ifBlank { DEFAULT_TEST_URL }.let { if (it == "https://www.gstatic.com/generate_204") DEFAULT_TEST_URL else it }
-            val timeoutMs = config.timeoutMs.coerceIn(2500, DEFAULT_TIMEOUT_MS)
+            val timeoutMs = config.timeoutMs.coerceIn(3000, 8000)
             val exactName = SingBoxConfigGenerator.resolveExactName(node)
             val latency = if (coreAlive) {
                 apiClient.testProxyDelay(exactName, testUrl, timeoutMs)
@@ -241,8 +244,8 @@ class PingEngine(
 
     companion object {
         const val SAFE_FAST_CONCURRENCY = 64
-        const val LTE_SAFE_CONCURRENCY = 12
-        const val DEFAULT_TIMEOUT_MS = 3000
+        const val LTE_SAFE_CONCURRENCY = 8
+        const val DEFAULT_TIMEOUT_MS = 5000
         const val DEFAULT_TEST_URL = "http://www.gstatic.com/generate_204"
 
         fun isValidLatency(latencyMs: Int?, timeoutMs: Int): Boolean =

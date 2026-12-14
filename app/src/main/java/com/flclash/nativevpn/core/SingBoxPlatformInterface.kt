@@ -2,18 +2,22 @@ package com.flclash.nativevpn.core
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.DnsResolver
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.ErrnoException
 import android.system.OsConstants
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.ConnectionOwner
+import io.nekohasekai.libbox.ExchangeContext
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
@@ -28,7 +32,17 @@ import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import java.net.Inet6Address
 import java.net.InetSocketAddress
+import java.net.InetAddress
 import java.net.NetworkInterface
+import java.net.UnknownHostException
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
 import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 
 /**
@@ -52,7 +66,140 @@ class SingBoxPlatformInterface(
     @Volatile
     private var activeTunPfd: ParcelFileDescriptor? = null
 
-    override fun localDNSTransport(): LocalDNSTransport? = null
+    @Volatile
+    private var defaultUnderlyingNetwork: Network? = null
+
+    private val androidLocalDns = object : LocalDNSTransport {
+        private val RCODE_NXDOMAIN = 3
+
+        override fun raw(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+        override fun exchange(ctx: ExchangeContext, message: ByteArray) {
+            val net = defaultUnderlyingNetwork ?: findUnderlyingNonVpnNetwork()
+                ?: error("missing default non-VPN network")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runBlocking {
+                    suspendCoroutine { continuation ->
+                        val resumed = AtomicBoolean(false)
+                        val signal = CancellationSignal()
+                        ctx.onCancel {
+                            signal.cancel()
+                            if (resumed.compareAndSet(false, true)) {
+                                continuation.resumeWithException(CancellationException())
+                            }
+                        }
+                        val callback = object : DnsResolver.Callback<ByteArray> {
+                            override fun onAnswer(answer: ByteArray, rcode: Int) {
+                                if (rcode == 0) {
+                                    ctx.rawSuccess(answer)
+                                } else {
+                                    ctx.errorCode(rcode)
+                                }
+                                if (resumed.compareAndSet(false, true)) {
+                                    continuation.resume(Unit)
+                                }
+                            }
+
+                            override fun onError(error: DnsResolver.DnsException) {
+                                val cause = error.cause
+                                if (cause is ErrnoException) {
+                                    ctx.errnoCode(cause.errno)
+                                    if (resumed.compareAndSet(false, true)) {
+                                        continuation.resume(Unit)
+                                    }
+                                    return
+                                }
+                                if (resumed.compareAndSet(false, true)) {
+                                    continuation.resumeWithException(error)
+                                }
+                            }
+                        }
+                        DnsResolver.getInstance().rawQuery(
+                            net,
+                            message,
+                            DnsResolver.FLAG_NO_RETRY,
+                            Dispatchers.IO.asExecutor(),
+                            signal,
+                            callback
+                        )
+                    }
+                }
+            } else {
+                error("raw DNS exchange requires Android Q+")
+            }
+        }
+
+        override fun lookup(ctx: ExchangeContext, network: String, domain: String) {
+            val net = defaultUnderlyingNetwork ?: findUnderlyingNonVpnNetwork()
+                ?: error("missing default non-VPN network")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runBlocking {
+                    suspendCoroutine { continuation ->
+                        val resumed = AtomicBoolean(false)
+                        val signal = CancellationSignal()
+                        ctx.onCancel {
+                            signal.cancel()
+                            if (resumed.compareAndSet(false, true)) {
+                                continuation.resumeWithException(CancellationException())
+                            }
+                        }
+                        val callback = object : DnsResolver.Callback<Collection<InetAddress>> {
+                            override fun onAnswer(answer: Collection<InetAddress>, rcode: Int) {
+                                if (rcode == 0) {
+                                    ctx.success(answer.mapNotNull { it.hostAddress }.joinToString("\n"))
+                                } else {
+                                    ctx.errorCode(rcode)
+                                }
+                                if (resumed.compareAndSet(false, true)) {
+                                    continuation.resume(Unit)
+                                }
+                            }
+
+                            override fun onError(error: DnsResolver.DnsException) {
+                                val cause = error.cause
+                                if (cause is ErrnoException) {
+                                    ctx.errnoCode(cause.errno)
+                                    if (resumed.compareAndSet(false, true)) {
+                                        continuation.resume(Unit)
+                                    }
+                                    return
+                                }
+                                if (resumed.compareAndSet(false, true)) {
+                                    continuation.resumeWithException(error)
+                                }
+                            }
+                        }
+                        val qtype = when {
+                            network.endsWith("4") -> DnsResolver.TYPE_A
+                            network.endsWith("6") -> DnsResolver.TYPE_AAAA
+                            else -> null
+                        }
+                        if (qtype != null) {
+                            DnsResolver.getInstance().query(
+                                net, domain, qtype, DnsResolver.FLAG_NO_RETRY,
+                                Dispatchers.IO.asExecutor(), signal, callback
+                            )
+                        } else {
+                            DnsResolver.getInstance().query(
+                                net, domain, DnsResolver.FLAG_NO_RETRY,
+                                Dispatchers.IO.asExecutor(), signal, callback
+                            )
+                        }
+                    }
+                }
+            } else {
+                val answer = try {
+                    net.getAllByName(domain)
+                } catch (_: UnknownHostException) {
+                    ctx.errorCode(RCODE_NXDOMAIN)
+                    return
+                }
+                ctx.success(answer.mapNotNull { it.hostAddress }.joinToString("\n"))
+            }
+        }
+    }
+
+    override fun localDNSTransport(): LocalDNSTransport = androidLocalDns
 
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = vpnService != null
 
@@ -301,6 +448,7 @@ class SingBoxPlatformInterface(
         runCatching {
             val caps = connectivityManager.getNetworkCapabilities(network) ?: return
             if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return
+            defaultUnderlyingNetwork = network
             val lp = connectivityManager.getLinkProperties(network) ?: return
             val ifName = lp.interfaceName ?: return
             val ifIndex = runCatching { NetworkInterface.getByName(ifName)?.index ?: -1 }.getOrDefault(-1)
