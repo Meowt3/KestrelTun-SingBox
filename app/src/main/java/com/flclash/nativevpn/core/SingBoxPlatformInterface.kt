@@ -79,7 +79,7 @@ class SingBoxPlatformInterface(
                 ?: error("missing default non-VPN network")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 runBlocking {
-                    suspendCoroutine { continuation ->
+                    suspendCoroutine<Unit> { continuation ->
                         val resumed = AtomicBoolean(false)
                         val signal = CancellationSignal()
                         ctx.onCancel {
@@ -134,7 +134,7 @@ class SingBoxPlatformInterface(
                 ?: error("missing default non-VPN network")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 runBlocking {
-                    suspendCoroutine { continuation ->
+                    suspendCoroutine<Unit> { continuation ->
                         val resumed = AtomicBoolean(false)
                         val signal = CancellationSignal()
                         ctx.onCancel {
