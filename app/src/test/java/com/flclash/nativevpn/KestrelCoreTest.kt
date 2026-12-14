@@ -268,4 +268,79 @@ class KestrelCoreTest {
         assertFalse(PingEngine.isValidLatency(0, 3000))
         assertFalse(PingEngine.isValidLatency(null, 3000))
     }
+
+    @Test
+    fun normalizeSingBoxTestUrl_bypassesForcedHttpsAndMigratesLegacyDefault() {
+        assertEquals(
+            "HTTP://www.gstatic.com/generate_204",
+            com.flclash.nativevpn.core.MihomoApiClient.normalizeSingBoxTestUrl("http://www.gstatic.com/generate_204")
+        )
+        assertEquals(
+            "HTTP://www.gstatic.com/generate_204",
+            com.flclash.nativevpn.core.MihomoApiClient.normalizeSingBoxTestUrl("https://www.gstatic.com/generate_204")
+        )
+        assertEquals(
+            "HTTP://cp.cloudflare.com/generate_204",
+            com.flclash.nativevpn.core.MihomoApiClient.normalizeSingBoxTestUrl("http://cp.cloudflare.com/generate_204")
+        )
+        assertEquals(
+            "https://cp.cloudflare.com/generate_204",
+            com.flclash.nativevpn.core.MihomoApiClient.normalizeSingBoxTestUrl("https://cp.cloudflare.com/generate_204")
+        )
+    }
+
+    @Test
+    fun configGenerator_enforcesGvisorIpv4TunAndSanitizesNodes() {
+        val nodes = SubscriptionParser.parse(
+            """
+            proxies:
+              - name: "VLESS-Reality"
+                type: vless
+                server: 1.1.1.1
+                port: 443
+                uuid: 11111111-1111-1111-1111-111111111111
+                flow: xtls-rprx-vision
+                tls: true
+                servername: www.microsoft.com
+                alpn: [h2, http/1.1]
+                reality-opts:
+                  public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  short-id: 1234
+                dialer-proxy: "MissingRelayNode"
+              - name: "VLESS-WS-ED"
+                type: vless
+                server: 2.2.2.2
+                port: 443
+                uuid: 22222222-2222-2222-2222-222222222222
+                flow: xtls-rprx-vision
+                network: ws
+                tls: true
+                ws-opts:
+                  path: "/ws?ed=2048"
+              - name: "Hy2-Hop"
+                type: hysteria2
+                server: 3.3.3.3
+                port: 443
+                ports: "443,20000-50000"
+                password: secret
+            """.trimIndent(),
+            "sub-1"
+        )
+        val cfg = SingBoxConfigGenerator.generateFromNodes(
+            allNodes = nodes,
+            routing = RoutingConfig(),
+            selectedExactName = "VLESS-Reality",
+            includeTun = true
+        )
+        assertTrue(cfg.contains("\"stack\": \"gvisor\""))
+        assertTrue(cfg.contains("172.19.0.1/30"))
+        assertFalse(cfg.contains("fdfe:dcba:9876"))
+        assertFalse(cfg.contains("store_rdrc"))
+        assertFalse(cfg.contains("MissingRelayNode"))
+        assertTrue(cfg.contains("\"packet_encoding\": \"xudp\""))
+        assertTrue(cfg.contains("\"max_early_data\": 2048"))
+        assertTrue(cfg.contains("\"Sec-WebSocket-Protocol\""))
+        assertTrue(cfg.contains("\"443:443\""))
+        assertTrue(cfg.contains("\"20000:50000\""))
+    }
 }

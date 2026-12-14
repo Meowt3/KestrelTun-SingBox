@@ -64,7 +64,7 @@ class MihomoApiClient(
         withContext(Dispatchers.IO) {
             runCatching {
                 val encodedGroup = URLEncoder.encode(groupName, "UTF-8").replace("+", "%20")
-                val encodedUrl = URLEncoder.encode(testUrl, "UTF-8")
+                val encodedUrl = URLEncoder.encode(normalizeSingBoxTestUrl(testUrl), "UTF-8")
                 val req = Request.Builder()
                     .url("$baseUrl/group/$encodedGroup/delay?timeout=$timeoutMs&url=$encodedUrl&expected=204")
                     .get()
@@ -89,7 +89,7 @@ class MihomoApiClient(
         withContext(Dispatchers.IO) {
             runCatching {
                 val encodedName = URLEncoder.encode(proxyName, "UTF-8").replace("+", "%20")
-                val encodedUrl = URLEncoder.encode(testUrl, "UTF-8")
+                val encodedUrl = URLEncoder.encode(normalizeSingBoxTestUrl(testUrl), "UTF-8")
                 val req = Request.Builder()
                     .url("$baseUrl/proxies/$encodedName/delay?timeout=$timeoutMs&url=$encodedUrl&expected=204")
                     .get()
@@ -219,4 +219,26 @@ class MihomoApiClient(
             }
         }
     }.flowOn(Dispatchers.IO)
+
+    companion object {
+        /**
+         * sing-box experimental/clashapi/proxies.go strips any url starting with lowercase "http://"
+         * and silently falls back to "https://www.gstatic.com/generate_204" (which adds 2-3 TLS RTTs).
+         * Uppercasing the scheme to "HTTP://" bypasses the case-sensitive HasPrefix("http://") check,
+         * while Go's url.Parse normalizes the scheme back to lowercase "http" (port 80, single RTT).
+         */
+        fun normalizeSingBoxTestUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim()
+            val effective = when {
+                trimmed.isEmpty() -> PingEngine.DEFAULT_TEST_URL
+                trimmed.equals("https://www.gstatic.com/generate_204", ignoreCase = true) -> PingEngine.DEFAULT_TEST_URL
+                else -> trimmed
+            }
+            return if (effective.startsWith("http://", ignoreCase = true)) {
+                "HTTP://" + effective.substring(7)
+            } else {
+                effective
+            }
+        }
+    }
 }

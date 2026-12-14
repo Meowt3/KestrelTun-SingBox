@@ -90,12 +90,21 @@ class SingBoxPlatformInterface(
 
         if (options.autoRoute) {
             val dnsMode = runCatching { options.dnsMode?.value }.getOrNull()
+            val addedDns = ArrayList<String>()
             if (dnsMode != Libbox.DNSModeDisabled) {
                 runCatching {
                     val dnsServers = options.dnsServerAddress
                     while (dnsServers.hasNext()) {
-                        builder.addDnsServer(dnsServers.next())
+                        val srv = dnsServers.next()
+                        if (srv.isNotBlank()) {
+                            builder.addDnsServer(srv)
+                            addedDns.add(srv)
+                        }
                     }
+                }
+                if (addedDns.isEmpty()) {
+                    builder.addDnsServer("172.19.0.2")
+                    addedDns.add("172.19.0.2(fallback)")
                 }
             }
 
@@ -323,7 +332,11 @@ class SingBoxPlatformInterface(
                     }
                     metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                     var flags = 0
-                    if (runCatching { netIf.isUp }.getOrDefault(true)) flags = flags or OsConstants.IFF_UP
+                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        flags = flags or OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+                    } else if (runCatching { netIf.isUp }.getOrDefault(true)) {
+                        flags = flags or OsConstants.IFF_UP
+                    }
                     if (runCatching { netIf.isLoopback }.getOrDefault(false)) flags = flags or OsConstants.IFF_LOOPBACK
                     if (runCatching { netIf.isPointToPoint }.getOrDefault(false)) flags = flags or OsConstants.IFF_POINTOPOINT
                     if (runCatching { netIf.supportsMulticast() }.getOrDefault(false)) flags = flags or OsConstants.IFF_MULTICAST
@@ -340,6 +353,13 @@ class SingBoxPlatformInterface(
                     }
                     addresses = SimpleStringIterator(addrs)
                     dnsServer = SimpleStringIterator(lp.dnsServers.mapNotNull { it.hostAddress })
+                    gateway = SimpleStringIterator(
+                        lp.routes
+                            .filter { it.destination.prefixLength == 0 }
+                            .mapNotNull { it.gateway }
+                            .filterNot { it.isAnyLocalAddress }
+                            .mapNotNull { it.hostAddress }
+                    )
                 }
                 result.add(boxIf)
             }

@@ -321,6 +321,8 @@ object SingBoxConfigGenerator {
                             put("action", "reject")
                         })
                     }
+                    val hasRuDomainRuleSet = includeTun && routing.useRuleProviders && routing.ruBypassEnabled &&
+                        (rulesetDir == null || File(rulesetDir, "ru-domain.srs").let { it.exists() && it.length() > 100L })
                     if (routing.ruBypassEnabled) {
                         add(buildJsonObject {
                             putJsonArray("domain_suffix") {
@@ -330,6 +332,12 @@ object SingBoxConfigGenerator {
                             }
                             put("server", "dns-direct")
                         })
+                        if (hasRuDomainRuleSet) {
+                            add(buildJsonObject {
+                                putJsonArray("rule_set") { add(JsonPrimitive("ru-domain")) }
+                                put("server", "dns-direct")
+                            })
+                        }
                     }
                 }
                 put("final", "dns-remote")
@@ -569,7 +577,6 @@ object SingBoxConfigGenerator {
                 }
                 putJsonObject("cache_file") {
                     put("enabled", true)
-                    put("store_rdrc", true)
                 }
             }
         }
@@ -716,7 +723,8 @@ object SingBoxConfigGenerator {
             put("server", server)
             put("server_port", port)
             put("uuid", uuid)
-            if (flow.isNotEmpty()) put("flow", flow)
+            val net = map["network"]?.toString()?.trim()?.lowercase().orEmpty()
+            if (flow.isNotEmpty() && (net.isEmpty() || net == "tcp" || net == "raw")) put("flow", flow)
             put("packet_encoding", (map["packet-encoding"] ?: map["packet_encoding"])?.toString()?.ifBlank { "xudp" } ?: "xudp")
             if (tlsEnabled) put("tls", buildTlsObject(server, map, forceEnabled = true))
             buildTransportObject(map)?.let { put("transport", it) }
@@ -974,7 +982,14 @@ object SingBoxConfigGenerator {
         return when (network) {
             "ws" -> {
                 val wsOpts = map["ws-opts"] as? Map<String, Any?> ?: emptyMap()
-                val path = wsOpts["path"]?.toString()?.ifBlank { "/" } ?: "/"
+                val rawPath = wsOpts["path"]?.toString()?.ifBlank { "/" } ?: "/"
+                val edMatch = Regex("""([?&])ed=(\d+)""").find(rawPath)
+                val pathEd = edMatch?.groupValues?.getOrNull(2)?.toIntOrNull()
+                val path = if (edMatch != null) {
+                    rawPath.replace(Regex("""([?&])ed=\d+&?"""), "$1").trimEnd('?', '&').ifBlank { "/" }
+                } else {
+                    rawPath
+                }
                 val headers = wsOpts["headers"] as? Map<String, Any?>
                 val isHttpUpgrade = asBool(wsOpts["v2ray-http-upgrade"])
                 buildJsonObject {
@@ -991,9 +1006,11 @@ object SingBoxConfigGenerator {
                                 }
                             }
                         }
-                        val maxEarlyData = wsOpts["max-early-data"]?.toString()?.toIntOrNull()
+                        val maxEarlyData = wsOpts["max-early-data"]?.toString()?.toIntOrNull() ?: pathEd
                         if (maxEarlyData != null && maxEarlyData > 0) put("max_early_data", maxEarlyData)
                         val edHeader = wsOpts["early-data-header-name"]?.toString()?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: if (pathEd != null && pathEd > 0) "Sec-WebSocket-Protocol" else null
                         if (!edHeader.isNullOrEmpty()) put("early_data_header_name", edHeader)
                     }
                 }

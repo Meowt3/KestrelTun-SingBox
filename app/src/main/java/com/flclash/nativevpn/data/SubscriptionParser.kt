@@ -176,7 +176,7 @@ object SubscriptionParser {
         val name = sanitizeName(decodeUrl(uri.rawFragment)).ifBlank { "$host:$port" }
 
         val security = params["security"].orEmpty().lowercase()
-        val network = (params["type"] ?: "tcp").lowercase()
+        val network = (params["type"] ?: "tcp").lowercase().let { if (it == "raw") "tcp" else it }
         val sni = params["sni"] ?: params["peer"] ?: host
         val fp = params["fp"] ?: "chrome"
         val flow = params["flow"].orEmpty()
@@ -372,8 +372,12 @@ object SubscriptionParser {
             "port" to port,
             "password" to password,
             "sni" to (params["sni"] ?: host),
-            "skip-cert-verify" to (params["insecure"] == "1")
+            "skip-cert-verify" to (params["insecure"] == "1" || params["allowInsecure"] == "1")
         )
+        params["mport"]?.takeIf { it.isNotEmpty() }?.let { map["ports"] = it }
+        params["alpn"]?.takeIf { it.isNotEmpty() }?.let { map["alpn"] = it.split(",").map(String::trim).filter(String::isNotEmpty) }
+        params["upmbps"]?.takeIf { it.isNotEmpty() }?.let { map["up"] = "$it Mbps" }
+        params["downmbps"]?.takeIf { it.isNotEmpty() }?.let { map["down"] = "$it Mbps" }
         params["obfs"]?.takeIf { it.isNotEmpty() }?.let {
             map["obfs"] = it
             params["obfs-password"]?.let { pwd -> map["obfs-password"] = pwd }

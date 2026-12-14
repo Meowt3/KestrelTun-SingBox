@@ -367,6 +367,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (autoPingConfig.value.closeConnectionsOnSwitch) {
                         app.apiClient.closeAllConnections()
                     }
+                    app.processManager.resetNetwork()
                     val actual = app.apiClient.getSelectedProxy(SingBoxConfigGenerator.MAIN_GROUP_NAME)
                     app.processManager.appendLog("[PROXY] Switched to: $exactName (core: ${actual ?: "-"})")
                 }

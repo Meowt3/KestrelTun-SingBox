@@ -39,6 +39,7 @@ class FlClashApp : Application() {
             apiClient = apiClient,
             onAutoSelected = { node, latencyMs ->
                 FlClashVpnService.updateActiveNode(node.name)
+                processManager.resetNetwork()
                 processManager.appendLog("[AUTO] Selected fastest server: ${node.name} (${latencyMs} ms)")
             },
             onStatusLog = { line ->
